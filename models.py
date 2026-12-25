@@ -12,7 +12,7 @@ from math import radians, sin, cos, sqrt, atan2
 from typing import Self
 import numpy as np
 from PIL import Image, ImageFile
-from config import MAPS
+from config import DATA_DIR, MAPS
 from coordTransform import bd09mc_to_wgs84
 from e2p import Equirectangular
 from py360convert import c2e
@@ -866,6 +866,7 @@ class Round:
             'lng': round_data['lng']
         })
         round_obj.subdivision = round_data['subdivision']
+        round_obj.pool = round_data.get('pool', [])
         round_obj.adm_2 = round_data['adm_2'] if 'adm_2' in round_data else None
         round_obj.locality = round_data['locality'] if 'locality' in round_data else None
 
@@ -943,7 +944,7 @@ class GameManager:
         five_k_attempts (dict): 5k attempts for each user in each channel
     """
 
-    def __init__(self, subdivisions, db_path="game_state.db"):
+    def __init__(self, subdivisions, db_path=os.path.join(DATA_DIR, "game_state.db")):
         self.db_path = db_path
         self.subdivisions = subdivisions
         self._init_db()

@@ -18,14 +18,9 @@ from datetime import datetime, UTC
 from PIL import Image
 import time
 from config import *
-from dotenv import load_dotenv
 
-logging.basicConfig(level=logging.DEBUG, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s', handlers=[
-    logging.FileHandler('streaks.log'),
-    logging.StreamHandler()
-])
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 
-load_dotenv()
 DISCORD_TOKEN=os.getenv("DISCORD_TOKEN")
 
 class PanoProcessor:
@@ -78,8 +73,7 @@ class GeoGuessrBot(commands.Bot):
         intents = discord.Intents.default()
         intents.message_content = True
         super().__init__(command_prefix=['!', '/w PlonkIt !'], intents=intents, case_insensitive=True,
-                         help_command=None,
-                         proxy="http://127.0.0.1:7890")
+                         help_command=None)
 
         # Managers
         self.geoguessr_games = {}  # channel_id -> GeoGuessr
@@ -95,6 +89,9 @@ class GeoGuessrBot(commands.Bot):
         logging.info(f"{self.user} has connected.")
 
         for channel_id in ALLOWED_CHANNELS:
+            # on_ready fires again after reconnects; keep games that are already running
+            if channel_id in self.geoguessr_games:
+                continue
             channel = self.get_channel(channel_id)
             if channel:
                 # Check if there's saved state in the DB
@@ -105,15 +102,21 @@ class GeoGuessrBot(commands.Bot):
                     logging.debug("Starting new game for channel" + str(channel_id))
                     await self.start_new_game(channel)
 
+    def save_channel(self, channel_id: int):
+        """Persist a channel's game so a restart can resume it"""
+        self.game_manager.save_state(channel_id, self.geoguessr_games[channel_id].game)
+
     async def close(self):
         logging.info("Bot is shutting down, saving all game states...")
 
         for channel_id in self.geoguessr_games.keys():
             try:
-                game = self.geoguessr_games[channel_id]
-                self.game_manager.save_state(channel_id, game.game)
+                self.save_channel(channel_id)
             except Exception as e:
                 logging.error(f"Failed to save state for channel {channel_id}: {e}")
+
+        await self.pano_processor.stop()
+        await super().close()
 
     async def on_error(self, event_method: str, *args, **kwargs):
         """Called when an event raises an uncaught exception"""
@@ -124,7 +127,7 @@ class GeoGuessrBot(commands.Bot):
             if args and hasattr(args[0], 'channel'):
                 channel_id = args[0].channel.id
                 if channel_id in self.geoguessr_games:
-                    self.game_manager.save_state(channel_id)
+                    self.save_channel(channel_id)
         except Exception as e:
             logging.error(f"Failed to save state during error handling: {e}")
 
@@ -136,7 +139,7 @@ class GeoGuessrBot(commands.Bot):
         """Called when a command raises an error"""
         try:
             if ctx.channel.id in self.geoguessr_games:
-                self.game_manager.save_state(ctx.channel.id, self.geoguessr_games[ctx.channel.id].game)
+                self.save_channel(ctx.channel.id)
         except Exception as e:
             logging.error(f"Failed to save state during command error: {e}")
 
@@ -182,11 +185,13 @@ class GeoGuessrBot(commands.Bot):
                     self.game_manager.reset_subdivisions(RegionFlatmap(REGIONS[names[-1]]))
         # Restore round objects
         current = json.loads(current_round)
-        next_r = json.loads(next_round)
 
         # Reconstruct Round objects and fetch their images
         self.game_manager.rounds[channel.id] = await Round.reconstruct_round(current, self.pano_processor)
-        self.game_manager.next_rounds[channel.id] = await Round.reconstruct_round(next_r, self.pano_processor)
+        # Missing if we stopped during a prefetch; start_new_round then begins a new game
+        if next_round:
+            self.game_manager.next_rounds[channel.id] = await Round.reconstruct_round(
+                json.loads(next_round), self.pano_processor)
 
         # Restore game manager state
         self.game_manager.streak[channel.id] = streak
@@ -300,6 +305,7 @@ class GeoGuessrBot(commands.Bot):
 
         self.game_manager.rounds[channel.id] = results[0]
         self.game_manager.next_rounds[channel.id] = results[1]
+        self.save_channel(channel.id)
 
         await self.show_round(channel)
         self.game_manager.waiting_for_guess[channel.id] = True
@@ -317,6 +323,7 @@ class GeoGuessrBot(commands.Bot):
             logging.info(f"{channel.id}: Got prefetch for round {geoguessr.game.get('round')}")
             self.game_manager.rounds[channel.id] = self.game_manager.next_rounds[channel.id]
             del self.game_manager.next_rounds[channel.id]
+            self.save_channel(channel.id)
 
             # Start the show_round immediately
             show_task = create_task(self.show_round(channel))
@@ -334,6 +341,7 @@ class GeoGuessrBot(commands.Bot):
                     next_round = await self.process_round(game, current_idx, channel)
                     if next_round:
                         self.game_manager.next_rounds[channel.id] = next_round
+                        self.save_channel(channel.id)
 
                 create_task(process_next())
 
@@ -691,7 +699,7 @@ class GeoGuessrBot(commands.Bot):
                 await ctx.send(embed=embed)
                 return
 
-            json_path = "maps.json"
+            json_path = os.path.join(DATA_DIR, "maps.json")
             # 读取现有JSON
             try:
                 if os.path.exists(json_path):

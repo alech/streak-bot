@@ -1,5 +1,15 @@
+import os
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
 FIVE_K_DISTANCE = 50  # TODO: Hardcoded but change if you want to w/ bound calculations
-ALLOWED_CHANNELS = []  # e.g. {12345678} 
+# Comma-separated Discord channel IDs, e.g. ALLOWED_CHANNELS=12345678,23456789
+ALLOWED_CHANNELS = {int(c) for c in os.getenv("ALLOWED_CHANNELS", "").split(",") if c.strip()}
+
+# Directory for the SQLite database and maps.json
+DATA_DIR = os.getenv("DATA_DIR", ".")
 
 MAPS = {
     "685027072b48b15b2a91acf6": ["A Completed World", "comp"],
