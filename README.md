@@ -29,11 +29,23 @@ A Discord bot for playing GeoGuessr streaks with friends. Players are shown Stre
     - `NCFA` - GeoGuessr authentication cookie
     - `BIGDATACLOUD_API_KEY` - API key for reverse geocoding
 
-4. **Configure allowed channels in `config.py`**
-5. **Run the bot:**
+    - `ALLOWED_CHANNELS` - Comma-separated Discord channel IDs the bot listens in
+4. **Run the bot:**
     ```
     python bot.py
     ```
+
+### Running in a container
+
+Copy `SAMPLE.env` to `.env`, fill it in without quotes around the values, then:
+
+```
+finch compose up -d --build
+finch compose logs -f
+```
+
+The database is kept in the `data` volume, so games and stats survive restarts and rebuilds.
+No ports need to be opened.
 
 ---
 
